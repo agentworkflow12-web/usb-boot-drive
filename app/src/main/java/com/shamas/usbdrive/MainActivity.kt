@@ -2,10 +2,14 @@ package com.shamas.usbdrive
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,9 +31,26 @@ class MainActivity : Activity() {
     private lateinit var pathView: TextView
     private lateinit var logView: TextView
     private lateinit var cdromBox: CheckBox
+    private lateinit var autoBox: CheckBox
     private var imagePath: String? = null
+    private var receiverRegistered = false
 
     private val pickCode = 1001
+    private val prefs by lazy { getSharedPreferences("usbdrive", MODE_PRIVATE) }
+
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val connected = intent?.getBooleanExtra("connected", false) ?: false
+            log(if (connected) "Cable connected" else "Cable removed")
+            if (connected && autoBox.isChecked) {
+                val path = imagePath
+                if (path != null) {
+                    log("Auto-mounting on cable connect ...")
+                    background { log(UsbGadget.mount(path, cdromBox.isChecked)) }
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,7 +72,7 @@ class MainActivity : Activity() {
             text = "Root check..."
             setTextColor(Color.parseColor("#9AA4B2"))
             textSize = 13f
-            setPadding(0, 16, 0, 28)
+            setPadding(0, 16, 0, 24)
         }
         col.addView(statusView)
 
@@ -70,11 +91,20 @@ class MainActivity : Activity() {
             text = "ISO / CD-ROM mode"
             isChecked = true
             setTextColor(Color.parseColor("#C7D0DB"))
-            setPadding(0, 28, 0, 28)
+            setPadding(0, 24, 0, 8)
         }
         col.addView(cdromBox)
 
-        col.addView(makeButton("MOUNT as USB drive") { mount() })
+        autoBox = CheckBox(this).apply {
+            text = "Cable lagne par khud mount kar dein"
+            isChecked = prefs.getBoolean("auto", true)
+            setTextColor(Color.parseColor("#C7D0DB"))
+            setPadding(0, 0, 0, 24)
+            setOnCheckedChangeListener { _, value -> prefs.edit().putBoolean("auto", value).apply() }
+        }
+        col.addView(autoBox)
+
+        col.addView(makeButton("ONE TAP: mount as install media") { oneTap() })
         col.addView(makeButton("Eject") { eject() })
         col.addView(makeButton("Diagnostics") { diagnostics() })
 
@@ -82,7 +112,7 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#7CE38B"))
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setPadding(0, 28, 0, 28)
+            setPadding(0, 24, 0, 24)
         }
 
         val scroll = ScrollView(this).apply {
@@ -94,7 +124,39 @@ class MainActivity : Activity() {
         col.addView(scroll)
 
         setContentView(col)
+
+        imagePath = prefs.getString("image", null)
+        if (imagePath != null) pathView.text = "Image: " + imagePath
+
         checkEnvironment()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!receiverRegistered) {
+            try {
+                val filter = IntentFilter("android.hardware.usb.action.USB_STATE")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(usbReceiver, filter, RECEIVER_NOT_EXPORTED)
+                } else {
+                    registerReceiver(usbReceiver, filter)
+                }
+                receiverRegistered = true
+            } catch (e: Exception) {
+                log("USB listener failed: " + (e.message ?: ""))
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(usbReceiver)
+            } catch (_: Exception) {
+            }
+            receiverRegistered = false
+        }
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button =
@@ -169,6 +231,7 @@ class MainActivity : Activity() {
             }
 
             imagePath = out.absolutePath
+            prefs.edit().putString("image", imagePath).apply()
             ui.post { pathView.text = "Image: " + out.absolutePath }
             log("Ready: " + out.absolutePath + "  (" + (out.length() / (1024 * 1024)) + " MB)")
         } catch (e: Exception) {
@@ -188,6 +251,7 @@ class MainActivity : Activity() {
                 val value = input.text.toString().trim()
                 if (value.isNotEmpty()) {
                     imagePath = value
+                    prefs.edit().putString("image", value).apply()
                     pathView.text = "Image: " + value
                 }
             }
@@ -195,19 +259,22 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun mount() {
+    private fun oneTap() {
         val path = imagePath
         if (path == null) {
             Toast.makeText(this, "Pehle image chunain", Toast.LENGTH_SHORT).show()
             return
         }
-        val cdrom = cdromBox.isChecked
-        log("Mounting " + (if (cdrom) "as CD-ROM" else "as USB stick") + " ...")
+        cdromBox.isChecked = true
+        log("=== ONE TAP ===")
+        log("Mounting install media ...")
         background {
-            val result = UsbGadget.mount(path, cdrom)
+            val result = UsbGadget.mount(path, true)
             log(result.ifBlank { "(no output)" })
             if (result.contains("MOUNTED")) {
-                log("Ab cable lagayein, Chromebook ke boot menu se USB drive select karain.")
+                log("1) Cable laptop se lagayein")
+                log("2) Laptop on karte waqt boot menu (Esc) se USB CD-ROM chunain")
+                log("3) Uske baad Windows setup khud chalega")
             }
         }
     }
