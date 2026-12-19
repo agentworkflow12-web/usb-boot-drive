@@ -42,6 +42,49 @@ object UsbGadget {
         return RootShell.run(script, 120)
     }
 
+    fun mountInstall(isoPath: String, answerPath: String): String {
+        val script = """
+            mount -t configfs none /sys/kernel/config 2>/dev/null
+
+            for g in /sys/kernel/config/usb_gadget/*; do
+              if [ -e "${'$'}g/UDC" ]; then echo "" > "${'$'}g/UDC" 2>/dev/null; fi
+            done
+
+            mkdir -p $GADGET
+            echo 0x1d6b > $GADGET/idVendor
+            echo 0x0104 > $GADGET/idProduct
+            mkdir -p $GADGET/strings/0x409
+            echo 0123456789 > $GADGET/strings/0x409/serialnumber
+            echo Shamas > $GADGET/strings/0x409/manufacturer
+            echo "USB Boot Drive" > $GADGET/strings/0x409/product
+            mkdir -p $GADGET/configs/c.1
+            mkdir -p $GADGET/functions/mass_storage.0
+            mkdir -p $GADGET/functions/mass_storage.0/lun.1
+
+            echo 1 > $GADGET/functions/mass_storage.0/lun.0/cdrom
+            echo 0 > $GADGET/functions/mass_storage.0/lun.0/ro
+            echo 1 > $GADGET/functions/mass_storage.0/lun.0/removable
+            echo '$isoPath' > $GADGET/functions/mass_storage.0/lun.0/file
+
+            echo 0 > $GADGET/functions/mass_storage.0/lun.1/cdrom
+            echo 0 > $GADGET/functions/mass_storage.0/lun.1/ro
+            echo 1 > $GADGET/functions/mass_storage.0/lun.1/removable
+            echo '$answerPath' > $GADGET/functions/mass_storage.0/lun.1/file
+
+            ln -sf $GADGET/functions/mass_storage.0 $GADGET/configs/c.1/mass_storage.0
+
+            UDC=${'$'}(ls /sys/class/udc 2>/dev/null | head -1)
+            if [ -z "${'$'}UDC" ]; then echo "NO_UDC: kernel has no USB device controller"; exit 1; fi
+            echo "${'$'}UDC" > $GADGET/UDC
+
+            echo "MOUNTED on ${'$'}UDC"
+            echo "lun0 (ISO): ${'$'}(cat $GADGET/functions/mass_storage.0/lun.0/file 2>/dev/null)"
+            echo "lun1 (answer): ${'$'}(cat $GADGET/functions/mass_storage.0/lun.1/file 2>/dev/null)"
+        """.trimIndent()
+
+        return RootShell.run(script, 120)
+    }
+
     fun eject(): String {
         val script = """
             echo "" > $GADGET/functions/mass_storage.0/lun.0/file 2>/dev/null

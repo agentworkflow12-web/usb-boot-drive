@@ -104,6 +104,7 @@ class MainActivity : Activity() {
         }
         col.addView(autoBox)
 
+        col.addView(makeButton("WINDOWS 10: full auto install") { autoInstall() })
         col.addView(makeButton("ONE TAP: mount as install media") { oneTap() })
         col.addView(makeButton("Eject") { eject() })
         col.addView(makeButton("Diagnostics") { diagnostics() })
@@ -257,6 +258,31 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun autoInstall() {
+        val path = imagePath
+        if (path == null) {
+            Toast.makeText(this, "Pehle Windows 10 ki ISO chunain", Toast.LENGTH_SHORT).show()
+            return
+        }
+        log("=== WINDOWS 10 AUTO INSTALL ===")
+        background {
+            try {
+                val dir = File(getExternalFilesDir(null), "images")
+                val answer = AnswerDisk.create(File(dir, "answer.img"))
+                log("Answer disk ready (" + (answer.length() / (1024 * 1024)) + " MB)")
+                val result = UsbGadget.mountInstall(path, answer.absolutePath)
+                log(result.ifBlank { "(no output)" })
+                if (result.contains("MOUNTED")) {
+                    log("1) Cable laptop se lagayein")
+                    log("2) Laptop on karte waqt boot menu (Esc) se USB CD-ROM chunain")
+                    log("3) Windows 10 khud install hoga, sawal nahi poochhega")
+                }
+            } catch (e: Exception) {
+                log("Failed: " + (e.message ?: "unknown"))
+            }
+        }
     }
 
     private fun oneTap() {
